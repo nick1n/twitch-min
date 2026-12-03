@@ -8,6 +8,8 @@
   const COMPACT = `${SIDE}[data-tq-sidebar-compact]`;
   const SCROLL_SIDEBAR = `${SIDE}:is([data-tq-sidebar-compact], .side-nav--collapsed, [data-a-target="side-nav-bar-collapsed"])`;
   const PROMOTED = `${COMPACT} .side-nav-card__link--promoted-followed`;
+  const SHARED_AVATAR = `${COMPACT} .side-nav-card__link > :first-child :has(> .tw-avatar + .primary-with-small-avatar__mini-avatar)`;
+  const GUEST_AVATAR = `${SHARED_AVATAR} > .primary-with-small-avatar__mini-avatar`;
 
   globalThis.TwitchMinSidebarRules = Object.freeze([
     [6, {
@@ -100,6 +102,22 @@
       key: "sidebarLabels",
       selectors: [`${COMPACT} .side-nav-card__link > :first-child .tw-avatar`, `${COMPACT} .side-nav-card__link > .side-nav-card__avatar`],
       declaration: "width: 26px !important; height: 26px !important;"
+    }],
+    [14.1, {
+      key: "sidebarLabels",
+      selectors: [SHARED_AVATAR],
+      declaration: "position: relative !important; width: 26px !important; height: 26px !important;"
+    }],
+    [14.2, {
+      key: "sidebarLabels",
+      selectors: [GUEST_AVATAR],
+      declaration: "position: absolute !important; inset: auto 0 0 auto !important; transform: none !important;"
+    }],
+    [14.3, {
+      key: "sidebarLabels",
+      selectors: [`${GUEST_AVATAR} .tw-avatar`],
+      // Leave room for Twitch's border inside the clipped 26px avatar cell.
+      declaration: "width: 12px !important; height: 12px !important;"
     }],
     [15, {
       key: "sidebarLabels",

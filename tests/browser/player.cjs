@@ -11,15 +11,20 @@ module.exports = async (t, { navigate, evaluate, isVisible, waitFor, send }) => 
           duration:{get:()=>liveDuration},currentTime:{get:()=>liveTime,set:value=>{liveTime=value;liveWrites++}},
           seekable:{get:()=>({length:1,start:()=>0,end:()=>rangeEnd})}
         });
-        document.querySelector('#player').addEventListener('click',event=>{if(event.target.matches('[data-a-target="player-seekbar"]'))nativeClicks++});`);
+        document.querySelector('#player').addEventListener('click',event=>{
+          if (!event.target.matches('[data-a-target="player-seekbar"]')) return;
+          nativeClicks++;
+          const rect=event.target.getBoundingClientRect();
+          if (Number.isFinite(liveDuration)) liveTime=(event.clientX-rect.left)/rect.width*liveDuration;
+        });`);
       const mouse = (button,type='mousedown') => evaluate(`(()=>{const event=new MouseEvent(${JSON.stringify(type)},{bubbles:true,cancelable:true,button:${button}});document.querySelector('#stream-video').dispatchEvent(event);return event.defaultPrevented})()`);
-      const bar = '<div data-a-target="player-seekbar" style="width:200px;height:10px"></div>';
+      const bar = '<div data-a-target="player-seekbar" style="width:500px;height:10px"></div>';
       for (const markup of [
         '',
         bar.replace('style="','hidden style="'),
-        bar.replace('width:200px','display:none;width:200px'),
-        bar.replace('width:200px','visibility:hidden;width:200px'),
-        bar.replace('width:200px','width:0px'),
+        bar.replace('width:500px','display:none;width:500px'),
+        bar.replace('width:500px','visibility:hidden;width:500px'),
+        bar.replace('width:500px','width:0px'),
         bar.replace('style="','aria-disabled="true" style="'),
         '<div inert>'+bar+'</div>',
         '<div aria-disabled="true">'+bar+'</div>'
@@ -87,6 +92,75 @@ module.exports = async (t, { navigate, evaluate, isVisible, waitFor, send }) => 
       assert.equal(await evaluate('seekTime'),290,'missing Live control preserves VOD end behavior');
     });
 
+    await t.test('live Back targets 30 seconds directly even when 98% is minutes behind', async () => {
+      await navigate('tests/fixtures/twitch.html');
+      const result = await evaluate(`(() => {
+        const player = document.querySelector('#player');
+        const video = document.querySelector('#stream-video');
+        Object.defineProperty(video, 'duration', { value: Infinity });
+        Object.defineProperty(video, 'currentTime', { set() { throw new Error('Direct live seek'); } });
+        player.insertAdjacentHTML('beforeend', \`
+          <div>
+            <div><p>12:00:00</p><div class="tw-channel-status-text-indicator">LIVE</div></div>
+            <div><div><div data-a-target="player-seekbar" style="width:600px;height:10px"></div></div></div>
+          </div>\`);
+        const bar = player.querySelector('[data-a-target="player-seekbar"]');
+        const rect = bar.getBoundingClientRect();
+        const seeks = [];
+        bar.addEventListener('click', event => seeks.push((event.clientX - rect.left) / rect.width * 43200));
+        const press = () => video.dispatchEvent(new MouseEvent('mousedown', { bubbles:true, cancelable:true, button:3 }));
+        press();
+        // The next press reads the latest clock from the existing player.
+        player.querySelector('p:has(+ .tw-channel-status-text-indicator)').textContent = '12:01:00';
+        press();
+        return seeks;
+      })()`);
+      assert.equal(result.length, 2, 'one native scrub per press');
+      assert.ok(Math.abs(result[0] - 43170) < 0.01, 'preserves the subpixel target on a 12-hour stream');
+      assert.ok(Math.abs(result[1] / 43200 * 43260 - 43230) < 0.01, 'reads the current clock on every press');
+    });
+
+    await t.test('Back reaches the first second of a live timeline without wrapping to live', async () => {
+      await navigate('tests/fixtures/twitch.html');
+      const positions = await evaluate(`(() => {
+        const player = document.querySelector('#player');
+        const video = document.querySelector('#stream-video');
+        player.insertAdjacentHTML('beforeend',
+          '<div><div><p>0:00:29</p><span class="tw-channel-status-text-indicator">LIVE</span></div>' +
+          '<div data-a-target="player-seekbar" style="width:600px;height:10px"></div></div>');
+        const bar = player.querySelector('[data-a-target="player-seekbar"]');
+        const clock = player.querySelector('p:has(+ .tw-channel-status-text-indicator)');
+        let duration = Infinity;
+        let time = 29;
+        let timelineLength = 29;
+        Object.defineProperties(video, {
+          duration: { get: () => duration },
+          currentTime: { get: () => time, set: value => { time = value || timelineLength; } },
+          seekable: { get: () => ({ length: 1, start: () => 0, end: () => timelineLength }) }
+        });
+        bar.addEventListener('click', event => {
+          const rect = bar.getBoundingClientRect();
+          time = (event.clientX - rect.left) / rect.width * timelineLength || timelineLength;
+        });
+        const back = () => {
+          video.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 3 }));
+          return time;
+        };
+        const shortStream = back();
+        clock.textContent = '0:00:30';
+        timelineLength = 30;
+        const exactStep = back();
+        clock.remove();
+        duration = timelineLength = 3600;
+        player.insertAdjacentHTML('beforeend', '<button aria-label="Skip to Live">Live</button>');
+        time = 15;
+        return [shortStream, exactStep, back(), back()];
+      })()`);
+      for (const position of positions) {
+        assert.ok(position > 0 && position < 1, `expected the first second, got ${position}`);
+      }
+    });
+
     await t.test('live side-button rewind enters the native recording timeline before seeking', async () => {
       const setup = async () => {
         await navigate('tests/fixtures/twitch.html');
@@ -96,12 +170,19 @@ module.exports = async (t, { navigate, evaluate, isVisible, waitFor, send }) => 
             currentTime:{configurable:true,get:()=>liveTime,set:value=>{liveTime=value;liveWrites++}},
             seekable:{configurable:true,get:()=>({length:1,start:()=>0,end:()=>liveDuration===Infinity?1073741824:liveDuration})}
           });installLiveVideo(document.querySelector('#stream-video'));
-          const bar=document.createElement('div');bar.setAttribute('data-a-target','player-seekbar');bar.style.cssText='width:200px;height:10px';document.querySelector('#player').append(bar);
-          for(const type of ['mousedown','mouseup','click'])bar.addEventListener(type,event=>nativeSeeks.push({type:event.type,button:event.button,x:event.clientX}));`);
+          const player=document.querySelector('#player');
+          const bar=document.createElement('div');bar.setAttribute('data-a-target','player-seekbar');bar.style.cssText='width:2000px;height:10px';player.append(bar);
+          for(const type of ['mousedown','mouseup','click'])player.addEventListener(type,event=>{
+            if (!event.target.matches('[data-a-target="player-seekbar"]')) return;
+            const rect=event.target.getBoundingClientRect();
+            nativeSeeks.push({type:event.type,button:event.button,x:event.clientX});
+            if (type==='click' && Number.isFinite(liveDuration)) liveTime=(event.clientX-rect.left)/rect.width*liveDuration;
+          });`);
       };
       const press = button => evaluate(`(()=>{const event=new MouseEvent('mousedown',{bubbles:true,cancelable:true,button:${button}});document.querySelector('#stream-video').dispatchEvent(event);return event.defaultPrevented})()`);
       const mediaEvent = type => evaluate(`document.querySelector('#stream-video').dispatchEvent(new Event(${JSON.stringify(type)}))`);
       const ready = () => evaluate('liveDuration=4521.05');
+      const near = async (target, message) => assert.ok(Math.abs(await evaluate('liveTime')-target)<1.2, message);
       const captureDeadline = () => evaluate(`
         const setPageTimeout = window.setTimeout;
         window.setTimeout = (callback, delay, ...args) => {
@@ -113,15 +194,17 @@ module.exports = async (t, { navigate, evaluate, isVisible, waitFor, send }) => 
       assert.equal(await evaluate('liveWrites'),0,'Forward at live does not seek the placeholder timeline');
       assert.equal(await press(3),true);
       assert.deepEqual(await evaluate('nativeSeeks.map(event=>event.type)'),['mousedown','mouseup','click']);
-      assert.equal(await evaluate(`nativeSeeks.every(event=>event.button===0 && Math.abs(event.x-document.querySelector('[data-a-target="player-seekbar"]').getBoundingClientRect().left-196)<1)`),true);
+      assert.equal(await evaluate(`nativeSeeks.every(event=>event.button===0 && Math.abs(event.x-document.querySelector('[data-a-target="player-seekbar"]').getBoundingClientRect().left-1960)<1)`),true);
       assert.equal(await evaluate('liveWrites'),0,'no direct seek on the live timeline');
       await press(3);
       assert.equal(await evaluate('nativeSeeks.length'),3,'repeated Back does not restart a pending transition');
       await ready();
+      await evaluate('liveTime=liveDuration*0.98');
       await mediaEvent('seeked');
-      assert.equal(await evaluate('liveTime'),4491.05,'seek relative to the new recording end, not the old live clock');
+      await near(4491.05,'Twitch seeks relative to the new recording end');
+      assert.equal(await evaluate('liveWrites'),0,'the extension leaves the native playback position alone');
       await press(3);
-      assert.equal(await evaluate('liveTime'),4461.05);
+      await near(4461.05,'another Back moves 30 seconds on the recording');
       await press(4);
       assert.equal(await evaluate('liveTime'),4521.05);
 
@@ -144,9 +227,16 @@ module.exports = async (t, { navigate, evaluate, isVisible, waitFor, send }) => 
       assert.equal(await evaluate('liveWrites'),0,'seek completion alone is insufficient while the playable range is empty');
       await evaluate('recordingHasRange=true');
       await mediaEvent('progress');
-      assert.equal(await evaluate('liveTime'),4470,'rewind runs after the native seek and uses the playable end');
+      await near(4470,'rewind runs after the native seek and uses the playable end');
       await mediaEvent('seeked');
-      assert.equal(await evaluate('liveWrites'),1,'the extension seek cannot trigger another rewind');
+      assert.equal(await evaluate('nativeSeeks.length'),6,'the second native seek cannot trigger another rewind');
+
+      await setup();
+      await press(3);
+      await evaluate('liveDuration=29');
+      await mediaEvent('seeked');
+      const start = await evaluate('liveTime');
+      assert.ok(start > 0 && start < 1, 'a short recording with no clock seeks inside the first second');
 
       await setup();
       await captureDeadline();
@@ -158,7 +248,7 @@ module.exports = async (t, { navigate, evaluate, isVisible, waitFor, send }) => 
       await ready();
       await mediaEvent('loadedmetadata');
       await evaluate('runRewindDeadline()');
-      assert.equal(await evaluate('liveTime'),4491.05,'a playable source swap can finish without a native seeked event');
+      await near(4491.05,'a playable source swap can finish without a native seeked event');
 
       await setup();
       await press(3);
@@ -167,7 +257,7 @@ module.exports = async (t, { navigate, evaluate, isVisible, waitFor, send }) => 
       assert.equal(await evaluate('nativeSeeks.length'),6,'the old route cannot block a new request on a reused player');
       await ready();
       await mediaEvent('seeked');
-      assert.equal(await evaluate('liveWrites'),1);
+      assert.equal(await evaluate('nativeSeeks.length'),9);
 
       for(const action of [
         '__storagePatch({sideButtonSeek:false})',
@@ -181,16 +271,23 @@ module.exports = async (t, { navigate, evaluate, isVisible, waitFor, send }) => 
         await evaluate(action);
         await ready();
         if(!action.includes('.remove()')) await mediaEvent('seeked');
-        assert.equal(await evaluate('liveWrites'),0,action+' cancels the pending seek');
+        assert.equal(await evaluate('nativeSeeks.length'),3,action+' cancels the pending seek');
       }
       await setup();
       await press(3);
-      await evaluate(`liveDuration=4521.05;const old=document.querySelector('#stream-video'),replacement=old.cloneNode(true);installLiveVideo(replacement);old.replaceWith(replacement)`);
+      await evaluate(`(() => {
+        liveDuration=4521.05;
+        const old=document.querySelector('#stream-video'), replacement=old.cloneNode(true);
+        installLiveVideo(replacement);
+        old.replaceWith(replacement);
+        const bar=document.querySelector('[data-a-target="player-seekbar"]');
+        bar.replaceWith(bar.cloneNode(true));
+      })()`);
       await mediaEvent('seeked');
-      await waitFor('liveWrites===1');
-      assert.equal(await evaluate('liveTime'),4491.05,'replacement video completes the pending transition');
+      await waitFor('nativeSeeks.length===6');
+      await near(4491.05,'replacement video and scrubber complete the pending transition');
       await evaluate(`document.querySelector('#stream-video').dispatchEvent(new Event('loadedmetadata'))`);
-      assert.equal(await evaluate('liveWrites'),1,'completion releases media listeners');
+      assert.equal(await evaluate('nativeSeeks.length'),6,'completion releases media listeners');
     });
 
     await t.test('side buttons seek recordings once, respect bounds and restore native behavior', async () => {

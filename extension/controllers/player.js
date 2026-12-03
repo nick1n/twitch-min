@@ -8,6 +8,8 @@
   let sideButtonsEnabled = false;
   const SIDE_BUTTON_EVENTS = ['mousedown', 'mouseup', 'auxclick'];
   const LIVE_REWIND_TIMEOUT = 8000;
+  // Keep start seeks inside the live timeline and within the displayed 0:00:00.
+  const LIVE_START_OFFSET = 0.25;
   let stopSeekRegions = null;
   let pendingRewind = null;
 
@@ -30,7 +32,7 @@
     return Math.min(limit, ranges.length ? ranges.end(ranges.length - 1) : limit);
   }
 
-  function seekVideo(video, desired) {
+  function seekTarget(video, desired) {
     const ranges = video.seekable;
     const start = ranges.length ? ranges.start(0) : 0;
     const end = seekEnd(video);
@@ -46,13 +48,46 @@
         }
       }
     }
-    video.currentTime = next;
+    return next;
+  }
+
+  function activeVideo(player) {
+    const videos = [...player.querySelectorAll('video')].filter(video =>
+      video.checkVisibility({ checkVisibilityCSS: true }));
+    return videos.find(video => !video.paused) || videos[0];
+  }
+
+  function scrub(bar, fraction) {
+    const rect = bar.getBoundingClientRect();
+    const clientX = rect.left + rect.width * fraction;
+    for (const type of ['mousedown', 'mouseup', 'click']) {
+      const event = new MouseEvent(type, {
+        bubbles: true, cancelable: true, view: window, button: 0,
+        buttons: type === 'mousedown' ? 1 : 0,
+        clientX,
+        clientY: rect.top + rect.height / 2
+      });
+      // On long streams a 30-second jump can be less than one scrubber pixel.
+      Object.defineProperty(event, 'clientX', { value: clientX });
+      bar.dispatchEvent(event);
+    }
+  }
+
+  function liveClockSeconds(bar) {
+    const timeline = bar.closest('div:has(> div > .tw-channel-status-text-indicator)');
+    const clock = timeline?.querySelector(':scope > div > p:has(+ .tw-channel-status-text-indicator)');
+    const parts = clock?.textContent.trim().match(/^(?:(\d+):)?(\d{1,2}):([0-5]\d)$/);
+    if (!parts) return null;
+    return Number(parts[1] || 0) * 3600 + Number(parts[2]) * 60 + Number(parts[3]);
   }
 
   function rewindLive(player, bar) {
     cancelRewind();
-    const rect = bar.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
+    const elapsed = liveClockSeconds(bar);
+    if (Number.isFinite(elapsed)) {
+      if (elapsed > 0) scrub(bar, (elapsed <= 30 ? LIVE_START_OFFSET : elapsed - 30) / elapsed);
+      return;
+    }
     const url = location.href;
     const transition = { player, url, dispose };
     const observer = new MutationObserver(queueFinish);
@@ -79,14 +114,18 @@
     function finish(timedOut) {
       if (pendingRewind !== transition) return;
       if (!player.isConnected || location.href !== url) { cancelRewind(); return; }
-      const video = [...player.querySelectorAll('video')].find(video =>
-        video.checkVisibility({ checkVisibilityCSS: true }) && Number.isFinite(video.duration) && video.duration > 0);
-      if (!video || video.seeking || !video.seekable.length || (!timedOut && video !== settledVideo)) {
-        if (timedOut || (!video && !liveSeekbar(player))) cancelRewind();
+      const video = activeVideo(player);
+      const recording = video && Number.isFinite(video.duration) && video.duration > 0;
+      const recordingBar = liveSeekbar(player);
+      if (!recording || !recordingBar || video.seeking || !video.seekable.length || (!timedOut && video !== settledVideo)) {
+        if (timedOut || (!recording && !recordingBar)) cancelRewind();
         return;
       }
+      const target = seekTarget(video, seekEnd(video) - 30) ||
+        seekTarget(video, LIVE_START_OFFSET);
       cancelRewind();
-      seekVideo(video, seekEnd(video) - 30);
+      // Let Twitch seek its recording source and update the scrubber together.
+      scrub(recordingBar, target / video.duration);
     }
     // Own all temporary work before asking Twitch to change its media source.
     pendingRewind = transition;
@@ -101,14 +140,7 @@
       deadline = setTimeout(() => finish(true), LIVE_REWIND_TIMEOUT);
       // Twitch's live scrubber loads the recording timeline. Its live video
       // exposes a placeholder seekable range that cannot request older footage.
-      for (const type of ['mousedown', 'mouseup', 'click']) {
-        bar.dispatchEvent(new MouseEvent(type, {
-          bubbles: true, cancelable: true, view: window, button: 0,
-          buttons: type === 'mousedown' ? 1 : 0,
-          clientX: rect.left + rect.width * 0.98,
-          clientY: rect.top + rect.height / 2
-        }));
-      }
+      scrub(bar, 0.98);
       queueFinish();
     } catch (error) {
       cancelRewind();
@@ -123,9 +155,7 @@
     const player = target.closest(PLAYER);
     if (!player) return;
     const bar = liveSeekbar(player);
-    const videos = [...player.querySelectorAll('video')].filter(video =>
-      video.checkVisibility({ checkVisibilityCSS: true }));
-    const video = videos.find(video => !video.paused) || videos[0];
+    const video = activeVideo(player);
     if (!video) return;
     // Live media can report a placeholder seekable range even without DVR.
     // Only Twitch's usable scrubber authorizes a live-to-recording transition;
@@ -148,14 +178,19 @@
     }
     cancelRewind();
     const desired = video.currentTime + (event.button === 3 ? -30 : 60);
+    const live = player.querySelector('button[aria-label="Skip to Live"]');
     if (event.button === 4 && desired >= seekEnd(video)) {
-      const live = player.querySelector('button[aria-label="Skip to Live"]');
       if (live && !live.disabled && live.getAttribute('aria-disabled') !== 'true' && live.checkVisibility({ checkVisibilityCSS: true })) {
         live.click();
         return;
       }
     }
-    seekVideo(video, desired);
+    const next = seekTarget(video, desired);
+    if (event.button === 3 && next === 0 && bar && (live || liveClockSeconds(bar) !== null)) {
+      scrub(bar, seekTarget(video, LIVE_START_OFFSET) / video.duration);
+      return;
+    }
+    video.currentTime = next;
   }
   function attachFit(region, onCleanup) {
     let source = null;

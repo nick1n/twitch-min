@@ -97,17 +97,22 @@ subtrees rather than rescanning the document on chat updates.
 
 ### Live rewind
 
-Side-button Back on an infinite-duration video with a usable native seekbar sends a
-mouse click near the seekbar's end to request Twitch's recording timeline. The
+Side-button Back on an infinite-duration video with a usable native seekbar reads
+Twitch's elapsed live clock next to the scrubber and requests 30 seconds behind
+live in one click. The click preserves fractional coordinates for long streams.
+If the clock is unavailable, Back clicks near the seekbar's end to request
+Twitch's recording timeline before completing the rewind. The
 live video may report a placeholder seekable range spanning far beyond its
 actual buffer. Live playback requires a visible, enabled, nonzero-size scrubber;
 reported media ranges alone never authorize seeking or direct live `currentTime`
 changes. Without that control, native side-button behavior remains in place.
 The controller waits for the recording video's native seek to finish and for
-a playable range to become available, then seeks 30 seconds before its seekable
-end. The live and recording clocks are separate. At the eight-second deadline,
-a finite, seekable video that is idle can complete the rewind without a native
-`seeked` event. Otherwise the request expires and Back can retry. Forward
+a playable range to become available. It then uses the current Twitch scrubber
+to seek 30 seconds before the recording's seekable end. Twitch handles the
+playback position and scrubber update together. At the
+eight-second deadline, an idle, seekable recording with a usable scrubber can
+complete the rewind without a native `seeked` event. Otherwise the request
+expires and Back can retry. Forward
 reaching or passing the seekable end clicks the player's visible, enabled
 `button[aria-label="Skip to Live"]` when present;
 otherwise seeking clamps normally. Forward at live stays at live and cancels a

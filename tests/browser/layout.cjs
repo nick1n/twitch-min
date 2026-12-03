@@ -412,4 +412,28 @@ module.exports = async (t, { navigate, evaluate, isVisible, waitFor, send }) => 
       assert.equal(await evaluate(`document.querySelector('#promoted-row').getAttribute('href')`), href, `native destination stays intact`);
     });
 
+    await t.test('shared-stream avatars keep the channel portrait and a smaller guest badge', async () => {
+      await navigate('tests/fixtures/promoted-sidebar.html');
+      const geometry = () => evaluate(`(() => {
+        const row = document.querySelector('#shared-row');
+        const cell = row.firstElementChild.getBoundingClientRect();
+        const [host, guest] = [...row.querySelectorAll('.tw-image-avatar')].map(img => img.getBoundingClientRect());
+        const badge = row.querySelector('.primary-with-small-avatar__mini-avatar').getBoundingClientRect();
+        return {
+          widths: [host.width, guest.width],
+          heights: [host.height, guest.height],
+          fitsCell: cell.left === host.left && cell.top === host.top &&
+            cell.right === badge.right && cell.bottom === badge.bottom &&
+            badge.left > host.left && badge.top > host.top,
+          hostVisible: document.elementFromPoint(host.x + 8, host.y + 8)?.alt === 'Example host and guest'
+        };
+      })()`);
+      const compact = { widths: [26, 12], heights: [26, 12], fitsCell: true, hostVisible: true };
+      assert.deepEqual(await geometry(), compact);
+      await evaluate(`__storagePatch({enabled:false})`);
+      assert.deepEqual((await geometry()).widths, [40, 16], 'pause restores native avatar sizing');
+      await evaluate(`__storagePatch({enabled:true}); const row = document.querySelector('#shared-row'); row.replaceWith(row.cloneNode(true));`);
+      assert.deepEqual(await geometry(), compact, 'a later row gets the same compact avatar layout');
+    });
+
 };

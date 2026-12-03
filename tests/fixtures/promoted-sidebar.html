@@ -14,6 +14,10 @@
   .side-nav-card__live-status p { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .tw-avatar { width: 40px; height: 40px; border-radius: 50%; overflow: hidden; }
   .tw-image-avatar { display: block; width: 100%; height: 100%; }
+  .shared-avatar { position: relative; width: 40px; height: 40px; }
+  .primary-with-small-avatar__mini-avatar { position: absolute; right: 0; bottom: 0; }
+  .primary-with-small-avatar__mini-outer-border { padding: 1px; border: 1px solid; border-radius: 50%; }
+  .primary-with-small-avatar__mini-avatar .tw-avatar { width: 16px; height: 16px; }
   .side-nav-promoted-followed-card__content { margin-top: 8px; }
   .side-nav-card__link__tooltip-arrow { display: none; }
 </style>
@@ -40,5 +44,20 @@
     <div class="side-nav-card__link__tooltip-arrow"><p>Use the Right Arrow Key to show more information.</p></div>
   </a>
   <a id="reference-row" class="side-nav-card__link" href="/example"><div class="side-nav-card__avatar"><div class="tw-avatar"><img class="tw-image-avatar" src="../../extension/icons/icon32.png" alt="Avatar"></div></div><div><div><div data-a-target="side-nav-card-metadata"><div class="side-nav-card__title">Example</div><div class="side-nav-card__metadata"><p>Just Chatting</p></div></div><div data-a-target="side-nav-live-status"><span aria-hidden="true">36K</span></div></div></div></a>
+  <a id="shared-row" class="side-nav-card__link" href="/example-host">
+    <div><div><div class="shared-avatar">
+      <div class="tw-avatar"><img class="tw-image-avatar" src="../../extension/icons/icon32.png" alt="Example host and guest"></div>
+      <div class="primary-with-small-avatar__mini-avatar">
+        <div class="primary-with-small-avatar__mini-outer-border">
+          <div class="tw-avatar"><img class="tw-image-avatar" src="../../extension/icons/icon16.png" alt="Example guest"></div>
+          <div class="primary-with-small-avatar__mini-inner-border"></div>
+        </div>
+      </div>
+    </div></div></div>
+    <div><div>
+      <div data-a-target="side-nav-card-metadata"><div class="side-nav-card__title">Example host</div><div class="side-nav-card__metadata"><p>Example game</p></div></div>
+      <div data-a-target="side-nav-live-status"><span aria-hidden="true">2K</span></div>
+    </div></div>
+  </a>
 </div></aside>
 </body></html>
