@@ -3,6 +3,13 @@
 Release history, newest first. For current checks and limits, see
 [validation notes](docs/validation.md).
 
+## 0.32.0 - Live rewind and shared sidebar avatars
+
+- Use Twitch's scrubber to rewind 30 seconds from live, even on long streams.
+  Back near the start stays at the first second instead of jumping to live.
+- Keep guest avatars visible in compact sidebar rows for shared streams.
+- Reuse the validated ZIP when retrying the GitHub release job.
+
 ## 0.31.0 - Live rewind and element report improvements
 
 - Wait for Twitch's scrubber seek before rewinding 30 seconds from the playable
