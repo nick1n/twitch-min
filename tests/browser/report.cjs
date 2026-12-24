@@ -61,6 +61,68 @@ module.exports = async (t, { navigate, evaluate, waitFor, isVisible }) => {
     await waitFor("!document.querySelector('[data-tq-report-picker]')");
     assert.equal(await evaluate("detached.firstElementChild.getAttribute('style')"), null);
 
+    await evaluate(`(() => {
+      const target = document.createElement('section');
+      target.id = 'new-controls';
+      target.innerHTML = '<button aria-label="Explore bonus rounds" title="See what is new"></button>' +
+        '<div role="button" title="Bonus auswählen"></div><a href="/discover" aria-label="Browse events"></a>' +
+        '<span title="Personal note"></span><a href="/sampleuser" title="sampleuser"></a>' +
+        '<div class="chat-line__message"><button title="Private chat"></button></div>';
+      for (const label of ['Follow someone', '@viewer', 'viewer_88', 'https://example.org', 'contact@example.org',
+        'Check example.org', 'Verification code 234567', 'Secret token', 'X'.repeat(81), '<unsafe>']) {
+        const button = document.createElement('button');
+        button.setAttribute('aria-label', label);
+        button.title = label;
+        target.append(button);
+      }
+      document.body.append(target);
+    })()`);
+    await start();
+    await evaluate("document.getElementById('new-controls').click()");
+    const generated = await evaluate("picker.querySelector('textarea').value");
+    assert.deepEqual(generated.match(/(?:aria-label|title)="[^"]*"/g), [
+      'aria-label="Explore bonus rounds"', 'title="See what is new"', 'title="Bonus auswählen"', 'aria-label="Browse events"'
+    ]);
+    assert.equal(await evaluate("picker.querySelector('textarea').readOnly"), false);
+    const edited = 'Reviewed & redacted #1\nNo private details';
+    await evaluate(`(() => {
+      const field = picker.querySelector('textarea');
+      field.value = ${JSON.stringify(edited)};
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      window.confirm = () => false;
+    })()`);
+    await control('.parent');
+    await control('.actions button:last-child');
+    await start();
+    assert.equal(await evaluate("picker.querySelector('textarea').value"), edited);
+    assert.equal(new URL(await evaluate("picker.querySelector('a').href")).searchParams.get('body'), edited);
+    await evaluate('delete window.confirm');
+    await control('.undo');
+    assert.equal(await isVisible('new-controls'), true);
+
+    await evaluate(`__storagePatch({chatLeaderboard:false});
+      const strip = document.createElement('div');
+      strip.innerHTML = '<div><div><div><div><div id="reported-wrapper" class="tw-root--theme-dark"><div><button class="tw-interactable" aria-label="Previous leaderboard set"><div><div class="tw-svg"><svg><path></path></svg></div></div></button></div></div><button aria-label="Expand Gift Sub Level"></button><button aria-label="Next leaderboard set"></button><button aria-label="Follow PrivateName">Private text</button></div></div></div></div>';
+      document.querySelector('.chat-room__content').prepend(strip);`);
+    await start();
+    await evaluate("document.getElementById('reported-wrapper').click()");
+    const draft = () => evaluate("picker.querySelector('textarea').value");
+    const wrapper = await draft();
+    assert.match(wrapper, /class="chat-room__content">[\s\S]*<!-- Selected element -->\n<div class="tw-root--theme-dark">/);
+    assert.match(wrapper, /<button class="tw-interactable" aria-label="Previous leaderboard set">/);
+    assert.doesNotMatch(wrapper, /additional markup omitted/);
+    await control('.parent');
+    const stripDraft = await draft();
+    assert.match(stripDraft, /aria-label="Expand Gift Sub Level"/);
+    assert.match(stripDraft, /aria-label="Next leaderboard set"/);
+    assert.doesNotMatch(stripDraft, /PrivateName|Private text/);
+    assert.equal(new URL(await evaluate("picker.querySelector('a').href")).searchParams.get('body'), stripDraft);
+    await control('.undo');
+    await start();
+    await evaluate("document.querySelector('#reported-wrapper path').dispatchEvent(new MouseEvent('click', {bubbles:true}))");
+    assert.match(await draft(), /aria-label="Previous leaderboard set"[\s\S]*<!-- Selected element -->\n<path>/);
+    await control('.undo');
+
     for (const [containerSelector, section] of [
       ['.top-nav', 'Top nav'],
       ['.chat-room', 'Chat bar'],

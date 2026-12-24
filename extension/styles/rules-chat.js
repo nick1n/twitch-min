@@ -5,6 +5,7 @@
   const COMPOSER = globalThis.TwitchMinSelectors.composer;
   const CHAT_SCROLLERS = ['[data-a-target="chat-scroller"]', '.video-chat__message-list-wrapper'];
   const NON_CAROUSEL = `${globalThis.TwitchMinSelectors.chatRoot}, ${COMPOSER}, .sticky-community-highlight`;
+  const CAROUSEL_STRIP = `.chat-room__content > :not(:is(${NON_CAROUSEL})):not(:has(:is(${NON_CAROUSEL})))`;
   const REWARDS = '.reward-center__content .rewards-list';
   const POWER_UP = '[class*="bitsRewardListItem--"]';
   const REWARD = '[class*="rewardListItem--"]';
@@ -87,7 +88,9 @@
         '.chat-room__content > :has(button[aria-label^="Expand Top"][aria-label$="Leaderboard"])',
         // Goal slides have no ranking labels. Match their progress indicator
         // inside the carousel transition group, excluding native chat regions.
-        `.chat-room__content > :has(.tw-transition-group :is([role="progressbar"], .tw-progress-bar)):not(:is(${NON_CAROUSEL})):not(:has(:is(${NON_CAROUSEL})))`,
+        `${CAROUSEL_STRIP}:has(.tw-transition-group :is([role="progressbar"], .tw-progress-bar))`,
+        // Gift Sub Level can appear without rankings, progress, or both arrows.
+        `${CAROUSEL_STRIP}:has(button:is([aria-label="Previous leaderboard set"], [aria-label="Next leaderboard set"], [aria-label="Expand Gift Sub Level"]))`,
         '.chat-room__content > .channel-leaderboard',
         '.chat-room__content > [data-test-selector="channel-leaderboard"]'
       ],

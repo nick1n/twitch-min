@@ -70,8 +70,9 @@ Turn a setting off to restore that feature, or pause to restore everything.
 1. On Twitch, open the extension popup and click **Hide an element and report it**.
 2. Hover to see the selection, then click to hide it. Use **Hide larger section**
    if you clicked a heading or thumbnail and want to hide its container.
-3. Review or copy the draft, then click **Open GitHub issue**. Describe what
-   should be hidden and attach a screenshot showing the element in context.
+3. Edit the draft to describe what should be hidden. Remove private details,
+   including names in button labels or tooltips. Click **Open GitHub issue**
+   and attach a screenshot showing the element in context.
 
 Use **Undo** to restore the section. The hide also clears when you reload, switch
 to another Twitch page, or pause the extension.
@@ -93,8 +94,10 @@ and copy the displayed text manually.
 
 Runs only on Twitch and saves your settings in your browser. It doesn't collect
 analytics. **Open GitHub issue** passes the reviewed markup to GitHub in the
-draft URL. The markup includes structural attributes and omits page text, links,
-and form values. Larger emote previews load from Twitch's image servers. Hiding
+draft URL. The generated markup includes structural attributes and short control
+labels and tooltips. Filters can miss names or other personal information.
+Page text, link destinations, and form values are omitted.
+Larger emote previews load from Twitch's image servers. Hiding
 a Twitch feature doesn't stop it from loading or running.
 
 Twitch layouts vary by account and language, so some controls may be missed.

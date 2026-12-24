@@ -33,6 +33,29 @@ module.exports = async (t, { navigate, evaluate, isVisible }) => {
     assert.equal(await isVisible('carousel'), true, 'saved pause is respected at startup');
   });
 
+  await t.test('Gift Sub Level and either leaderboard arrow identify the strip without hiding chat', async () => {
+    await navigate('tests/fixtures/chat-carousel.html');
+    await evaluate(`const slide = document.querySelector('#gift-slide').content;
+      document.querySelector('#carousel').replaceChildren(slide.cloneNode(true));
+      for (const selector of ['#messages', '#community-highlight', '.chat-input', '#outside-carousel']) {
+        document.querySelector(selector).append(slide.cloneNode(true));
+      }`);
+    await assertHidden('carousel');
+    await evaluate(`__storagePatch({chatLeaderboard:false})`);
+    assert.equal(await isVisible('carousel'), true);
+    await evaluate(`__storagePatch({chatLeaderboard:true})`);
+    for (const index of [0, 1, 2]) {
+      await evaluate(`document.querySelector('#carousel').replaceChildren(
+        document.querySelector('#gift-slide').content.children[${index}].cloneNode(true))`);
+      await assertHidden('carousel');
+    }
+    await evaluate(`__storagePatch({enabled:false})`);
+    assert.equal(await isVisible('carousel'), true);
+    await evaluate(`document.querySelector('#carousel button').setAttribute('aria-label', 'Next message');
+      __storagePatch({enabled:true})`);
+    assert.equal(await isVisible('carousel'), true, 'ordinary icon buttons do not identify a carousel');
+  });
+
   await t.test('goal carousel covers later content, rotations, and navigation without hiding chat', async () => {
     await navigate('tests/fixtures/chat-carousel.html');
     await evaluate(`globalThis.goalSlide = document.querySelector('#carousel').innerHTML;

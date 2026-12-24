@@ -14,6 +14,11 @@
   <!-- twitch-min:production -->
 </head>
 <body>
+  <template id="gift-slide">
+    <div><button class="tw-interactable" aria-label="Previous leaderboard set"><svg></svg></button></div>
+    <div class="tw-transition-group"><button aria-label="Expand Gift Sub Level">Gift Sub Level</button></div>
+    <div><button class="tw-interactable" aria-label="Next leaderboard set"><svg></svg></button></div>
+  </template>
   <!-- Minimal reproduction of a goal slide: the shared transition wrapper
        has a progress indicator but none of the leaderboard-specific labels.
        Native mounting, rotation, and navigation are simulated by the tests. -->

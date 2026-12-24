@@ -72,7 +72,11 @@ The popup starts the report picker in the active Twitch tab's top frame. The
 picker owns a shadow UI, the temporary hide, and a child-list observer on the
 selected element's ancestors. Undo, pause, detachment, route changes, and
 retirement release those resources. The issue link uses the manifest homepage
-and a bounded HTML excerpt with a structural attribute allowlist.
+and a bounded HTML excerpt. The picker includes ancestors up to the nearest
+known Twitch region when space permits. It keeps structural attributes and
+filters interactive controls' `aria-label` and `title` values for length, chat
+context, and signs of personal information. Filtering is heuristic. Edits to
+the local draft update the GitHub issue link before the user opens it.
 
 ## Regions and controllers
 

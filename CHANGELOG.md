@@ -3,6 +3,13 @@
 Release history, newest first. For current checks and limits, see
 [validation notes](docs/validation.md).
 
+## 0.33.0 - Editable reports and chat leaderboard fix
+
+- Edit element reports before opening GitHub. Drafts include more surrounding
+  markup and short control labels and tooltips. Review them for private details
+  that automatic filters may miss.
+- Hide the Gift Sub Level carousel and its arrows when Chat leaderboard is on.
+
 ## 0.32.0 - Live rewind and shared sidebar avatars
 
 - Use Twitch's scrubber to rewind 30 seconds from live, even on long streams.

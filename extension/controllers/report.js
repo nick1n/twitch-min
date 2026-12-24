@@ -6,6 +6,10 @@
   const voidElements = 'area, base, br, col, embed, hr, img, meta, param, source, track, wbr';
   const maxMarkup = 1500;
   const selectors = globalThis.TwitchMinSelectors;
+  const regions = ['.chat-room__content', selectors.composer, selectors.chatRoot, selectors.sidebar,
+    selectors.topNav, selectors.player, selectors.channelInfo, selectors.following, selectors.browse].join(', ');
+  const controls = 'button, a[href], summary, [role="button"], [role="link"], [role="menuitem"], [role="tab"], [role="switch"]';
+  const privateRegions = '.chat-line__message, .vod-message, [data-a-target="chat-scroller"], [data-a-target="chat-message-username"], [data-a-target="user-menu-toggle"]';
   let session;
 
   function canHide(element) {
@@ -14,38 +18,72 @@
       document.body?.contains(element) && !element.closest(excluded);
   }
 
+  // Skip the entire value on a possible privacy match. Short UI phrases can
+  // still contain real names, so the user reviews the draft before sharing.
+  function controlLabel(element, value) {
+    if (!value || value.length > 80 || /[\r\n]/.test(value)) return false;
+    const text = value.normalize('NFKC').trim();
+    // Channel links often repeat the bare username in their tooltip.
+    const link = element.closest('a[href]');
+    if (link && text.split(/\s+/).some(word => word.length >= 3 &&
+      link.getAttribute('href').toLowerCase().split(/[/?#]/).includes(word.toLowerCase()))) return false;
+    // Excludes handles, URL and email punctuation, markup, and line breaks.
+    if (!/^[\p{L}\p{M}\p{N} ()!?+-]+$/u.test(text) || !/\p{L}/u.test(text)) return false;
+    if (/\d{4}|\p{L}\d|\d\p{L}|\p{Ll}\p{Lu}/u.test(text)) return false;
+    if (/\b(?:follow|unfollow|whisper|reply|mention|message|mute|unmute|block|unblock|ban|report|subscribe to|watch|visit|view profile of)\s+\S/i.test(text)) return false;
+    return !/\b(?:password|passcode|token|secret|email|phone|address|verification|account|username|login|balance|payment|credit card)\b/i.test(text);
+  }
+
   function openingTag(element) {
     const names = attributes.flatMap(name => {
       const value = element.getAttribute(name);
       return value && value.length <= 100 && /^[a-z0-9_ -]+$/i.test(value) ? [` ${name}="${value}"`] : [];
     });
+    if (element.matches(controls) && !element.closest(privateRegions)) {
+      for (const name of ['aria-label', 'title']) {
+        const value = element.getAttribute(name);
+        if (controlLabel(element, value)) names.push(` ${name}="${value}"`);
+      }
+    }
     return `<${element.localName}${names.join('')}>`;
   }
 
   function capture(element) {
     let prefix = '';
     let suffix = '';
-    for (let parent = element.parentElement, depth = 0; depth < 2 && parent; parent = parent.parentElement, depth++) {
-      prefix = openingTag(parent) + '\n' + prefix;
-      suffix += '\n</' + parent.localName + '>';
-      if (parent === document.body) break;
+    const region = element.parentElement?.closest(regions);
+    for (let parent = element.parentElement, depth = 0; parent && depth < 12; parent = parent.parentElement, depth++) {
+      if (!region && depth >= 2) break;
+      const start = openingTag(parent) + '\n';
+      const end = '\n</' + parent.localName + '>';
+      // Reserve most of the excerpt for the selection and its controls.
+      if (prefix.length + suffix.length + start.length + end.length > 600) break;
+      prefix = start + prefix;
+      suffix += end;
+      if (parent === region || parent === document.body) break;
     }
     let left = maxMarkup - prefix.length - suffix.length;
     let truncated = false;
     function render(node, depth) {
       const start = openingTag(node);
       const end = node.matches(voidElements) ? '' : `</${node.localName}>`;
-      if (depth > 5 || left < start.length + end.length + 2) {
+      if (left < start.length + end.length + 2) {
         truncated = true;
+        left = 0;
         return '';
       }
       left -= start.length + end.length + 2;
       let html = start;
+      if (node.localName === 'svg') return html + end;
       for (const child of node.children) {
         if (child.matches(excluded)) continue;
+        if (depth === 5) {
+          truncated = true;
+          break;
+        }
         const markup = render(child, depth + 1);
         if (markup) html += '\n' + markup;
-        if (truncated) break;
+        if (!left) break;
       }
       return html + end;
     }
@@ -66,7 +104,7 @@
   function reportDraft(element, version) {
     return [
       '### What should twitch-min hide?',
-      'Describe the element, where it appears, and how to make it appear again.',
+      'Describe the element, where it appears, and how to make it appear again. Include the button or tooltip wording if you can, leaving out private details.',
       '### Screenshot',
       'Please attach a screenshot showing the element before hiding it, with enough of the surrounding page to locate it. Use Undo if you need to show it again. Crop or redact private information.',
       '### Element details',
@@ -127,7 +165,7 @@
       panel.setAttribute('aria-label', 'Hide and report');
       const status = make('p', { textContent: 'Click the part of Twitch you want to hide. Press Esc to cancel.' });
       status.setAttribute('role', 'status');
-      const preview = make('textarea', { readOnly: true, hidden: true });
+      const preview = make('textarea', { hidden: true, spellcheck: false });
       preview.setAttribute('aria-label', 'GitHub issue draft');
       const parent = make('button', { type: 'button', className: 'parent', hidden: true, textContent: 'Hide larger section' });
       const undo = make('button', { type: 'button', className: 'undo', hidden: true, textContent: 'Undo' });
@@ -148,6 +186,15 @@
         else dispose();
       });
       undo.addEventListener('click', dispose);
+      const manifest = chrome.runtime.getManifest();
+      const url = new URL(manifest.homepage_url.replace(/\/$/, '') + '/issues/new');
+      url.searchParams.set('title', 'Twitch element to hide');
+      function updateIssue() {
+        url.searchParams.set('body', preview.value);
+        issue.href = url.href;
+      }
+      preview.addEventListener('input', updateIssue);
+      preview.addEventListener('keydown', event => event.stopPropagation());
 
       // Watch direct children along the owned paths to notice removal without
       // observing unrelated updates inside chat or other Twitch regions.
@@ -167,11 +214,6 @@
       function hide(element) {
         if (!canHide(element)) return;
         restore(state);
-        const manifest = chrome.runtime.getManifest();
-        const draft = reportDraft(element, manifest.version);
-        const url = new URL(manifest.homepage_url.replace(/\/$/, '') + '/issues/new');
-        url.searchParams.set('title', 'Twitch element to hide');
-        url.searchParams.set('body', draft);
         const hadStyle = element.hasAttribute('style');
         const style = element.style;
         state.hidden = {
@@ -183,16 +225,19 @@
         style.setProperty('display', 'none', 'important');
         watchRemoval();
         outline.hidden = true;
-        status.textContent = 'Hidden until reload or navigation. Copy or review the draft before opening a GitHub issue.';
-        preview.value = draft;
-        issue.href = url.href;
+        status.textContent = 'Hidden until reload or navigation. Edit the draft to remove any private details before opening GitHub.';
+        preview.defaultValue = preview.value = reportDraft(element, manifest.version);
+        updateIssue();
         preview.hidden = issue.hidden = undo.hidden = false;
         parent.hidden = !canHide(element.parentElement);
         close.textContent = 'Close';
         (parent.hidden ? issue : parent).focus();
       }
 
-      parent.addEventListener('click', () => hide(state.hidden.element.parentElement));
+      parent.addEventListener('click', () => {
+        if (preview.value !== preview.defaultValue && !window.confirm('Replace your edits with a new draft for the larger section?')) return;
+        hide(state.hidden.element.parentElement);
+      });
       window.addEventListener('pointermove', event => {
         if (state.hidden) return;
         outline.hidden = !canHide(event.target);
